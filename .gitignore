@@ -13,3 +13,6 @@ app/build/
 *.aab
 *.keystore
 *.jks
+.kotlin/
+dist/
+*.log
