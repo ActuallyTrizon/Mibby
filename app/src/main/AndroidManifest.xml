@@ -24,6 +24,12 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".audio.AudioEngineService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="false" />
+
     </application>
 
 </manifest>
