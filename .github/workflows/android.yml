@@ -40,4 +40,4 @@ jobs:
         with:
           name: mibby-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warning
+          if-no-files-found: warn
