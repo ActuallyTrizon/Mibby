@@ -12,6 +12,12 @@ data class EffectApplyResult(
     val error: String?,
 )
 
+data class EqInfo(
+    val centerFreqsHz: List<Int>,
+    val minLevelMb: Int,
+    val maxLevelMb: Int,
+)
+
 class AudioEffectManager {
 
     private var bassBoost: BassBoost? = null
@@ -31,6 +37,13 @@ class AudioEffectManager {
         initEqualizer()
         initDynamicsProcessing()
     }
+
+    val equalizerInfo: EqInfo?
+        get() = if (eqCenterFreqsHz.isEmpty()) null else EqInfo(
+            centerFreqsHz = eqCenterFreqsHz,
+            minLevelMb = eqMinLevelMb,
+            maxLevelMb = eqMaxLevelMb,
+        )
 
     fun apply(settings: MibbySettings): EffectApplyResult {
         lastError = null

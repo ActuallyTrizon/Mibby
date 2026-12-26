@@ -30,6 +30,9 @@ class SettingsRepository(private val context: Context) {
         val EQ_BAND_LEVELS = stringPreferencesKey("eq_band_levels")
         val DYNAMICS_ENABLED = booleanPreferencesKey("dynamics_enabled")
         val DYNAMICS_INPUT_GAIN_DB = floatPreferencesKey("dynamics_input_gain_db")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_COLOR = stringPreferencesKey("accent_color")
     }
 
     val settings: Flow<MibbySettings> = context.mibbyDataStore.data
@@ -56,6 +59,9 @@ class SettingsRepository(private val context: Context) {
         eqBandLevels = decodeBands(this[Keys.EQ_BAND_LEVELS] ?: ""),
         dynamicsEnabled = this[Keys.DYNAMICS_ENABLED] ?: false,
         dynamicsInputGainDb = this[Keys.DYNAMICS_INPUT_GAIN_DB] ?: 0f,
+        dynamicColor = this[Keys.DYNAMIC_COLOR] ?: true,
+        themeMode = this[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name,
+        accentColor = this[Keys.ACCENT_COLOR] ?: AccentColor.WARM.name,
     )
 
     private fun androidx.datastore.preferences.core.MutablePreferences.write(settings: MibbySettings) {
@@ -69,6 +75,9 @@ class SettingsRepository(private val context: Context) {
         this[Keys.EQ_BAND_LEVELS] = encodeBands(settings.eqBandLevels)
         this[Keys.DYNAMICS_ENABLED] = settings.dynamicsEnabled
         this[Keys.DYNAMICS_INPUT_GAIN_DB] = settings.dynamicsInputGainDb
+        this[Keys.DYNAMIC_COLOR] = settings.dynamicColor
+        this[Keys.THEME_MODE] = settings.themeMode
+        this[Keys.ACCENT_COLOR] = settings.accentColor
     }
 
     private fun encodeBands(bands: Map<Int, Int>): String =

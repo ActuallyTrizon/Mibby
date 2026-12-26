@@ -61,12 +61,16 @@ class AudioEngineService : Service() {
     private val _engineState = MutableStateFlow(EngineState())
     val engineState: StateFlow<EngineState> = _engineState.asStateFlow()
 
+    private val _eqInfo = MutableStateFlow<EqInfo?>(null)
+    val eqInfo: StateFlow<EqInfo?> = _eqInfo.asStateFlow()
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
 
         repository = SettingsRepository(applicationContext)
         effectManager = AudioEffectManager()
+        _eqInfo.value = effectManager.equalizerInfo
         deviceMonitor = AudioDeviceMonitor(applicationContext)
         deviceMonitor.start()
 
@@ -136,6 +140,13 @@ class AudioEngineService : Service() {
 
         serviceScope.launch {
             repository.update { it.copy(masterEnabled = true) }
+            applyAndNotify(repository.settings.first())
+        }
+    }
+
+    fun updateSettings(transform: (MibbySettings) -> MibbySettings) {
+        serviceScope.launch {
+            repository.update(transform)
         }
     }
 
