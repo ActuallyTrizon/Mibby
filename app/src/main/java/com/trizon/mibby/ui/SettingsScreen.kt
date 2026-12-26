@@ -126,10 +126,12 @@ fun SettingsScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val dynamicAvailable = settings.dynamicColor &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 AccentColor.entries.forEach { accent ->
                     FilterChip(
                         selected = AccentColor.fromName(settings.accentColor) == accent,
-                        enabled = !settings.dynamicColor,
+                        enabled = !dynamicAvailable,
                         onClick = { onUpdateSettings { it.copy(accentColor = accent.name) } },
                         label = { Text(accent.label) },
                     )

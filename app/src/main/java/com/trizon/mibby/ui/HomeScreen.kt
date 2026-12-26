@@ -25,6 +25,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.trizon.mibby.audio.AudioEffectManager
 import com.trizon.mibby.audio.AudioOutputInfo
 import com.trizon.mibby.audio.EngineState
 import com.trizon.mibby.audio.EqInfo
@@ -51,26 +57,32 @@ fun HomeScreen(
     onStopEngine: () -> Unit,
 ) {
     val context = LocalContext.current
+    var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* The engine can run even if the notification is hidden. */ }
+    ) { granted -> notificationsGranted = granted }
+
+    LifecycleResumeEffect(context) {
+        notificationsGranted = hasNotificationPermission(context)
+        onPauseOrDispose { }
+    }
 
     val onMasterChange: (Boolean) -> Unit = { enabled ->
         if (enabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val granted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!granted) {
-                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsGranted) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
             onStartEngine()
         } else {
             onStopEngine()
         }
     }
+
+    val unavailable = engineState.unavailableReasons
+    val bassAvailable = AudioEffectManager.EFFECT_BASS !in unavailable
+    val eqAvailable = AudioEffectManager.EFFECT_EQUALIZER !in unavailable
+    val dynamicsAvailable = AudioEffectManager.EFFECT_DYNAMICS !in unavailable
+    val loudnessAvailable = AudioEffectManager.EFFECT_LOUDNESS !in unavailable
 
     Column(
         modifier = Modifier
@@ -103,6 +115,17 @@ fun HomeScreen(
             onMasterChange = onMasterChange,
         )
 
+        if (engineState.running &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !notificationsGranted
+        ) {
+            Text(
+                text = "Notifications are off. The engine still runs, but the ongoing controls are hidden.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         Text(
             text = "Enhancers",
             style = MaterialTheme.typography.labelLarge,
@@ -114,13 +137,15 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(
-                selected = settings.bassEnabled,
+                selected = settings.bassEnabled && bassAvailable,
+                enabled = bassAvailable,
                 onClick = { onUpdateSettings { it.copy(bassEnabled = !it.bassEnabled) } },
                 label = { Text("Bass Boost") },
                 modifier = Modifier.weight(1f),
             )
             FilterChip(
-                selected = settings.eqEnabled,
+                selected = settings.eqEnabled && eqAvailable,
+                enabled = eqAvailable,
                 onClick = { onUpdateSettings { it.copy(eqEnabled = !it.eqEnabled) } },
                 label = { Text("Equalizer") },
                 modifier = Modifier.weight(1f),
@@ -131,22 +156,34 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(
-                selected = settings.dynamicsEnabled,
+                selected = settings.dynamicsEnabled && dynamicsAvailable,
+                enabled = dynamicsAvailable,
                 onClick = { onUpdateSettings { it.copy(dynamicsEnabled = !it.dynamicsEnabled) } },
                 label = { Text("Dynamics") },
                 modifier = Modifier.weight(1f),
             )
             FilterChip(
-                selected = settings.loudnessEnabled,
+                selected = settings.loudnessEnabled && loudnessAvailable,
+                enabled = loudnessAvailable,
                 onClick = { onUpdateSettings { it.copy(loudnessEnabled = !it.loudnessEnabled) } },
                 label = { Text("Loudness") },
                 modifier = Modifier.weight(1f),
             )
         }
 
-        if (engineState.unavailableEffects.isNotEmpty()) {
+        if (unavailable.isNotEmpty()) {
             Text(
-                text = "Not available on this device: ${engineState.unavailableEffects.joinToString(", ")}",
+                text = "Not available on this device:\n" + unavailable.entries.joinToString("\n") {
+                    "${it.key}: ${it.value}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (engineState.error != null) {
+            Text(
+                text = "Last audio error: ${engineState.error}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -157,7 +194,7 @@ fun HomeScreen(
             valueText = "${settings.bassStrength / 10}%",
             value = settings.bassStrength.toFloat(),
             valueRange = 0f..1000f,
-            enabled = settings.bassEnabled,
+            enabled = settings.bassEnabled && bassAvailable,
             onValueChange = { value ->
                 onUpdateSettings { it.copy(bassStrength = value.toInt()) }
             },
@@ -168,7 +205,7 @@ fun HomeScreen(
             valueText = formatMb(settings.loudnessGainMb),
             value = settings.loudnessGainMb.toFloat(),
             valueRange = 0f..1500f,
-            enabled = settings.loudnessEnabled,
+            enabled = settings.loudnessEnabled && loudnessAvailable,
             onValueChange = { value ->
                 onUpdateSettings { it.copy(loudnessGainMb = value.toInt()) }
             },
@@ -179,7 +216,7 @@ fun HomeScreen(
             valueText = formatDb(settings.dynamicsInputGainDb),
             value = settings.dynamicsInputGainDb,
             valueRange = 0f..12f,
-            enabled = settings.dynamicsEnabled,
+            enabled = settings.dynamicsEnabled && dynamicsAvailable,
             onValueChange = { value ->
                 onUpdateSettings { it.copy(dynamicsInputGainDb = value) }
             },
@@ -189,6 +226,7 @@ fun HomeScreen(
         EqualizerControls(
             settings = settings,
             eqInfo = eqInfo,
+            available = eqAvailable,
             onUpdateSettings = onUpdateSettings,
         )
 
@@ -287,9 +325,10 @@ private fun MasterCard(running: Boolean, onMasterChange: (Boolean) -> Unit) {
 private fun EqualizerControls(
     settings: MibbySettings,
     eqInfo: EqInfo?,
+    available: Boolean,
     onUpdateSettings: ((MibbySettings) -> MibbySettings) -> Unit,
 ) {
-    val enabled = settings.eqEnabled
+    val enabled = settings.eqEnabled && available
     val freqs = eqInfo?.centerFreqsHz.orEmpty()
     val preset = EqPreset.fromName(settings.eqPreset)
 
@@ -390,4 +429,14 @@ private fun formatFrequency(frequencyHz: Int): String =
         String.format(Locale.US, "%.1f kHz", frequencyHz / 1000f)
     } else {
         "$frequencyHz Hz"
+    }
+
+private fun hasNotificationPermission(context: android.content.Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
     }

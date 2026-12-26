@@ -11,6 +11,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
@@ -49,6 +54,12 @@ fun ControlSlider(
     onValueChange: (Float) -> Unit,
     steps: Int = 0,
 ) {
+    var dragging by remember { mutableStateOf(false) }
+    var sliderValue by remember { mutableStateOf(value) }
+    LaunchedEffect(value, dragging) {
+        if (!dragging) sliderValue = value
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -66,8 +77,13 @@ fun ControlSlider(
             )
         }
         Slider(
-            value = value,
-            onValueChange = onValueChange,
+            value = sliderValue,
+            onValueChange = { newValue ->
+                dragging = true
+                sliderValue = newValue
+                onValueChange(newValue)
+            },
+            onValueChangeFinished = { dragging = false },
             valueRange = valueRange,
             enabled = enabled,
             steps = steps,

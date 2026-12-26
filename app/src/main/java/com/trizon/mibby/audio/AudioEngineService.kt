@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ data class EngineState(
     val running: Boolean = false,
     val activeEffects: List<String> = emptyList(),
     val unavailableEffects: List<String> = emptyList(),
+    val unavailableReasons: Map<String, String> = emptyMap(),
     val error: String? = null,
 )
 
@@ -71,6 +73,10 @@ class AudioEngineService : Service() {
         repository = SettingsRepository(applicationContext)
         effectManager = AudioEffectManager()
         _eqInfo.value = effectManager.equalizerInfo
+        _engineState.value = EngineState(
+            unavailableEffects = effectManager.unavailableEffects,
+            unavailableReasons = effectManager.unavailableReasons,
+        )
         deviceMonitor = AudioDeviceMonitor(applicationContext)
         deviceMonitor.start()
 
@@ -80,6 +86,14 @@ class AudioEngineService : Service() {
             SharingStarted.Eagerly,
             MibbySettings(),
         )
+
+        serviceScope.launch {
+            deviceInfo.drop(1).collect {
+                if (isForeground) {
+                    applyAndNotify(settings.value)
+                }
+            }
+        }
 
         serviceScope.launch {
             settings.collect { current ->
@@ -153,7 +167,11 @@ class AudioEngineService : Service() {
     private fun stopEngine() {
         isForeground = false
         effectManager.disableAll()
-        _engineState.value = EngineState(running = false)
+        _engineState.value = EngineState(
+            running = false,
+            unavailableEffects = effectManager.unavailableEffects,
+            unavailableReasons = effectManager.unavailableReasons,
+        )
         stopForeground(STOP_FOREGROUND_REMOVE)
         serviceScope.launch {
             repository.update { it.copy(masterEnabled = false) }
@@ -167,6 +185,7 @@ class AudioEngineService : Service() {
             running = true,
             activeEffects = result.activeEffects,
             unavailableEffects = result.unavailableEffects,
+            unavailableReasons = result.unavailableReasons,
             error = result.error,
         )
         val summary = when {

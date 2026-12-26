@@ -9,6 +9,7 @@ import com.trizon.mibby.data.MibbySettings
 data class EffectApplyResult(
     val activeEffects: List<String>,
     val unavailableEffects: List<String>,
+    val unavailableReasons: Map<String, String>,
     val error: String?,
 )
 
@@ -44,6 +45,12 @@ class AudioEffectManager {
             minLevelMb = eqMinLevelMb,
             maxLevelMb = eqMaxLevelMb,
         )
+
+    val unavailableEffects: List<String>
+        get() = unavailableReasons.keys.toList()
+
+    val unavailableReasons: Map<String, String>
+        get() = unavailableReasons.toMap()
 
     fun apply(settings: MibbySettings): EffectApplyResult {
         lastError = null
@@ -91,6 +98,7 @@ class AudioEffectManager {
         return EffectApplyResult(
             activeEffects = active,
             unavailableEffects = unavailableReasons.keys.toList(),
+            unavailableReasons = unavailableReasons.toMap(),
             error = lastError,
         )
     }
@@ -148,7 +156,7 @@ class AudioEffectManager {
                 effect.setEnabled(false)
                 bassBoost = effect
             }
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             unavailableReasons[EFFECT_BASS] = errorReason(error)
         }
     }
@@ -158,7 +166,7 @@ class AudioEffectManager {
             val effect = LoudnessEnhancer(0)
             effect.setEnabled(false)
             loudnessEnhancer = effect
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             unavailableReasons[EFFECT_LOUDNESS] = errorReason(error)
         }
     }
@@ -180,7 +188,7 @@ class AudioEffectManager {
             }
             effect.setEnabled(false)
             equalizer = effect
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             unavailableReasons[EFFECT_EQUALIZER] = errorReason(error)
         }
     }
@@ -191,7 +199,7 @@ class AudioEffectManager {
             val effect = DynamicsProcessing(0, 0, config)
             effect.setEnabled(false)
             dynamicsProcessing = effect
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             unavailableReasons[EFFECT_DYNAMICS] = errorReason(error)
         }
     }
@@ -244,7 +252,7 @@ class AudioEffectManager {
         return try {
             block()
             true
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             lastError = errorReason(error)
             false
         }
@@ -259,7 +267,7 @@ class AudioEffectManager {
         }
     }
 
-    private fun errorReason(error: Exception): String =
+    private fun errorReason(error: Throwable): String =
         error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
 
     companion object {

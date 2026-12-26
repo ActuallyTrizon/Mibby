@@ -6,6 +6,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +39,7 @@ class AudioDeviceMonitor(context: Context) {
     }
 
     fun start() {
-        audioManager.registerAudioDeviceCallback(callback, null)
+        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
         refresh()
     }
 
@@ -100,8 +102,19 @@ class AudioDeviceMonitor(context: Context) {
         AudioDeviceInfo.TYPE_USB_ACCESSORY -> 2
 
         AudioDeviceInfo.TYPE_HEARING_AID -> 3
+        AudioDeviceInfo.TYPE_HDMI,
+        AudioDeviceInfo.TYPE_HDMI_ARC,
+        AudioDeviceInfo.TYPE_HDMI_EARC,
+        AudioDeviceInfo.TYPE_AUX_LINE,
+        AudioDeviceInfo.TYPE_LINE_ANALOG,
+        AudioDeviceInfo.TYPE_LINE_DIGITAL,
+        AudioDeviceInfo.TYPE_DOCK,
+        AudioDeviceInfo.TYPE_FM -> 4
+
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 5
-        else -> 4
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> 6
+        AudioDeviceInfo.TYPE_TELEPHONY -> 7
+        else -> 8
     }
 
     private fun typeName(type: Int): String = when (type) {
