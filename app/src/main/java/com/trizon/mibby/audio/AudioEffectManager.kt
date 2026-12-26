@@ -26,7 +26,7 @@ class AudioEffectManager {
     private var equalizer: Equalizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
 
-    private val unavailableReasons = linkedMapOf<String, String>()
+    private val _unavailableReasons = linkedMapOf<String, String>()
     private var eqCenterFreqsHz: List<Int> = emptyList()
     private var eqMinLevelMb: Int = -1500
     private var eqMaxLevelMb: Int = 1500
@@ -47,10 +47,10 @@ class AudioEffectManager {
         )
 
     val unavailableEffects: List<String>
-        get() = unavailableReasons.keys.toList()
+        get() = _unavailableReasons.keys.toList()
 
     val unavailableReasons: Map<String, String>
-        get() = unavailableReasons.toMap()
+        get() = _unavailableReasons.toMap()
 
     fun apply(settings: MibbySettings): EffectApplyResult {
         lastError = null
@@ -97,8 +97,8 @@ class AudioEffectManager {
 
         return EffectApplyResult(
             activeEffects = active,
-            unavailableEffects = unavailableReasons.keys.toList(),
-            unavailableReasons = unavailableReasons.toMap(),
+            unavailableEffects = _unavailableReasons.keys.toList(),
+            unavailableReasons = _unavailableReasons.toMap(),
             error = lastError,
         )
     }
@@ -151,13 +151,13 @@ class AudioEffectManager {
             val effect = BassBoost(0, 0)
             if (!effect.getStrengthSupported()) {
                 releaseQuietly(effect)
-                unavailableReasons[EFFECT_BASS] = "Bass boost is not supported on this device"
+                _unavailableReasons[EFFECT_BASS] = "Bass boost is not supported on this device"
             } else {
                 effect.setEnabled(false)
                 bassBoost = effect
             }
         } catch (error: Throwable) {
-            unavailableReasons[EFFECT_BASS] = errorReason(error)
+            _unavailableReasons[EFFECT_BASS] = errorReason(error)
         }
     }
 
@@ -167,7 +167,7 @@ class AudioEffectManager {
             effect.setEnabled(false)
             loudnessEnhancer = effect
         } catch (error: Throwable) {
-            unavailableReasons[EFFECT_LOUDNESS] = errorReason(error)
+            _unavailableReasons[EFFECT_LOUDNESS] = errorReason(error)
         }
     }
 
@@ -177,7 +177,7 @@ class AudioEffectManager {
             val bandCount = effect.getNumberOfBands().toInt()
             if (bandCount <= 0) {
                 releaseQuietly(effect)
-                unavailableReasons[EFFECT_EQUALIZER] = "Equalizer reports no bands"
+                _unavailableReasons[EFFECT_EQUALIZER] = "Equalizer reports no bands"
                 return
             }
             val range = effect.getBandLevelRange()
@@ -189,7 +189,7 @@ class AudioEffectManager {
             effect.setEnabled(false)
             equalizer = effect
         } catch (error: Throwable) {
-            unavailableReasons[EFFECT_EQUALIZER] = errorReason(error)
+            _unavailableReasons[EFFECT_EQUALIZER] = errorReason(error)
         }
     }
 
@@ -200,7 +200,7 @@ class AudioEffectManager {
             effect.setEnabled(false)
             dynamicsProcessing = effect
         } catch (error: Throwable) {
-            unavailableReasons[EFFECT_DYNAMICS] = errorReason(error)
+            _unavailableReasons[EFFECT_DYNAMICS] = errorReason(error)
         }
     }
 
