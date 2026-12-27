@@ -30,12 +30,16 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class EngineState(
     val running: Boolean = false,
     val activeEffects: List<String> = emptyList(),
     val unavailableEffects: List<String> = emptyList(),
     val unavailableReasons: Map<String, String> = emptyMap(),
+    val effectErrors: Map<String, String> = emptyMap(),
     val error: String? = null,
 )
 
@@ -49,9 +53,11 @@ class AudioEngineService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var repository: SettingsRepository
-    private lateinit var effectManager: AudioEffectManager
     private lateinit var deviceMonitor: AudioDeviceMonitor
 
+    // Created on a background thread when the engine starts, not on bind.
+    private var effects: AudioEffectManager? = null
+    private var lastAppliedAudio: MibbySettings? = null
     private var isForeground = false
 
     lateinit var settings: StateFlow<MibbySettings>
@@ -71,12 +77,6 @@ class AudioEngineService : Service() {
         createNotificationChannel()
 
         repository = SettingsRepository(applicationContext)
-        effectManager = AudioEffectManager()
-        _eqInfo.value = effectManager.equalizerInfo
-        _engineState.value = EngineState(
-            unavailableEffects = effectManager.unavailableEffects,
-            unavailableReasons = effectManager.unavailableReasons,
-        )
         deviceMonitor = AudioDeviceMonitor(applicationContext)
         deviceMonitor.start()
 
@@ -90,36 +90,43 @@ class AudioEngineService : Service() {
         serviceScope.launch {
             deviceInfo.drop(1).collect {
                 if (isForeground) {
-                    applyAndNotify(settings.value)
+                    applyCurrent(force = true)
                 }
             }
         }
 
         serviceScope.launch {
-            settings.collect { current ->
-                if (isForeground) {
-                    applyAndNotify(current)
-                }
+            settings.collect { _ ->
+                if (isForeground) applyCurrent()
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> stopEngine()
-            ACTION_START -> startEngine()
+            ACTION_STOP -> {
+                stopEngine()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                startEngine()
+                return if (isForeground) START_STICKY else START_NOT_STICKY
+            }
             else -> {
                 serviceScope.launch {
                     val current = repository.settings.first()
-                    if (current.masterEnabled) {
+                    if (current.masterEnabled && !isForeground) {
                         startEngine()
-                    } else {
+                    } else if (!current.masterEnabled && !isForeground) {
                         stopSelf()
                     }
                 }
+                // Be safe: if the process dies before the stored flag is read,
+                // a sticky restart lets the coroutine stop the service cleanly
+                // when the master switch is off.
+                return START_STICKY
             }
         }
-        return if (isForeground) START_STICKY else START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -132,46 +139,59 @@ class AudioEngineService : Service() {
     }
 
     override fun onDestroy() {
+        val wasRunning = isForeground
+        isForeground = false
         serviceScope.cancel()
         deviceMonitor.stop()
-        effectManager.release()
-        isForeground = false
+        releaseEffects()
+        if (wasRunning) {
+            // Do not keep the stored master flag on after a system teardown.
+            runBlocking {
+                withTimeoutOrNull(1500) {
+                    repository.update { it.copy(masterEnabled = false) }
+                }
+            }
+        }
         super.onDestroy()
     }
 
     private fun startEngine() {
-        isForeground = true
-        val notification = buildNotification("Audio engine is starting")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (isForeground) return
+        val notification = buildNotification(getString(R.string.notification_starting))
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (error: Throwable) {
+            isForeground = false
+            _engineState.value = EngineState(error = serviceErrorReason(error))
+            serviceScope.launch {
+                repository.update { it.copy(masterEnabled = false) }
+                stopSelf()
+            }
+            return
         }
-
+        isForeground = true
+        lastAppliedAudio = null
+        _engineState.value = EngineState(running = true)
         serviceScope.launch {
             repository.update { it.copy(masterEnabled = true) }
-            applyAndNotify(repository.settings.first())
-        }
-    }
-
-    fun updateSettings(transform: (MibbySettings) -> MibbySettings) {
-        serviceScope.launch {
-            repository.update(transform)
+            applyCurrent()
         }
     }
 
     private fun stopEngine() {
         isForeground = false
-        effectManager.disableAll()
-        _engineState.value = EngineState(
-            running = false,
-            unavailableEffects = effectManager.unavailableEffects,
-            unavailableReasons = effectManager.unavailableReasons,
-        )
+        lastAppliedAudio = null
+        effects?.disableAll()
+        releaseEffects()
+        _engineState.value = EngineState(running = false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         serviceScope.launch {
             repository.update { it.copy(masterEnabled = false) }
@@ -179,31 +199,77 @@ class AudioEngineService : Service() {
         }
     }
 
-    private fun applyAndNotify(current: MibbySettings) {
-        val result = effectManager.apply(current)
+    private fun releaseEffects() {
+        effects?.release()
+        effects = null
+        _eqInfo.value = null
+    }
+
+    private suspend fun ensureEffects(): AudioEffectManager {
+        effects?.let { return it }
+        val channels = deviceInfo.value.channels.firstOrNull() ?: 2
+        val manager = withContext(Dispatchers.IO) {
+            AudioEffectManager(preferredChannelCount = channels)
+        }
+        manager.onStatusChanged = {
+            serviceScope.launch { refreshStatus() }
+        }
+        effects = manager
+        _eqInfo.value = manager.equalizerInfo
+        return manager
+    }
+
+    private suspend fun applyCurrent(force: Boolean = false) {
+        if (!isForeground) return
+        val manager = ensureEffects()
+        if (force) manager.retryUnavailable()
+        val current = settings.value
+        val audioOnly = current.audioOnly()
+        if (!force && audioOnly == lastAppliedAudio) return
+        lastAppliedAudio = audioOnly
+        _eqInfo.value = manager.equalizerInfo
+        val result = manager.apply(current)
         _engineState.value = EngineState(
             running = true,
             activeEffects = result.activeEffects,
             unavailableEffects = result.unavailableEffects,
             unavailableReasons = result.unavailableReasons,
-            error = result.error,
+            effectErrors = result.effectErrors,
         )
-        val summary = when {
-            result.activeEffects.isEmpty() -> "Engine running - no effects active"
-            else -> "Engine running - ${result.activeEffects.joinToString(", ")}"
+        updateNotification(result.activeEffects)
+    }
+
+    private fun refreshStatus() {
+        if (!isForeground) return
+        val manager = effects ?: return
+        val active = manager.activeEffects(settings.value)
+        _engineState.value = _engineState.value.copy(
+            running = true,
+            activeEffects = active,
+            unavailableEffects = manager.unavailableEffects,
+            unavailableReasons = manager.unavailableReasons,
+            effectErrors = manager.effectErrors,
+        )
+        updateNotification(active)
+    }
+
+    private fun updateNotification(active: List<String>) {
+        val summary = if (active.isEmpty()) {
+            getString(R.string.notification_no_effects)
+        } else {
+            getString(R.string.notification_running, active.joinToString(", "))
         }
-        val notification = buildNotification(summary)
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification)
+        manager.notify(NOTIFICATION_ID, buildNotification(summary))
     }
 
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Audio engine",
+            getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Keeps Mibby audio effects running in the background"
+            description = getString(R.string.notification_channel_description)
             setShowBadge(false)
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -220,7 +286,9 @@ class AudioEngineService : Service() {
         val contentIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -235,9 +303,23 @@ class AudioEngineService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(contentIntent)
-            .addAction(0, "Turn off", stopIntent)
+            .addAction(
+                R.drawable.ic_stat_mibby,
+                getString(R.string.notification_turn_off),
+                stopIntent,
+            )
             .build()
     }
+
+    private fun serviceErrorReason(error: Throwable): String =
+        error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+
+    private fun MibbySettings.audioOnly(): MibbySettings = copy(
+        masterEnabled = false,
+        dynamicColor = false,
+        themeMode = "",
+        accentColor = "",
+    )
 
     companion object {
         const val ACTION_START = "com.trizon.mibby.action.START_ENGINE"
@@ -247,12 +329,26 @@ class AudioEngineService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, AudioEngineService::class.java).setAction(ACTION_START)
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Throwable) {
+                // The caller has no foreground permission. The UI stays off.
+            }
         }
 
         fun stop(context: Context) {
             val intent = Intent(context, AudioEngineService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: Throwable) {
+                // A background caller cannot start the service. Fall back to a
+                // plain stop; onDestroy writes the master flag back.
+                try {
+                    context.stopService(Intent(context, AudioEngineService::class.java))
+                } catch (_: Throwable) {
+                    // The service is already gone.
+                }
+            }
         }
     }
 }

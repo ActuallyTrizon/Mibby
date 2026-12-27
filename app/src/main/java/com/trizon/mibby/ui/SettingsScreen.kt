@@ -31,9 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.trizon.mibby.R
 import com.trizon.mibby.audio.AudioOutputInfo
 import com.trizon.mibby.data.AccentColor
 import com.trizon.mibby.data.MibbySettings
@@ -53,6 +55,15 @@ fun SettingsScreen(
         onPauseOrDispose { }
     }
 
+    val versionName = remember(context) {
+        try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.versionName ?: context.getString(R.string.settings_version_unknown)
+        } catch (_: Exception) {
+            context.getString(R.string.settings_version_unknown)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -61,27 +72,29 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Settings",
+            text = stringResource(R.string.settings_title),
             style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.Bold,
         )
 
-        SettingsCard(title = "Appearance") {
+        SettingsCard(title = stringResource(R.string.settings_appearance)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Dynamic Color",
+                        text = stringResource(R.string.settings_dynamic_color),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            "Use wallpaper colors (Android 12+)"
-                        } else {
-                            "Needs Android 12 or newer"
-                        },
+                        text = stringResource(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                R.string.settings_dynamic_color_on
+                            } else {
+                                R.string.settings_dynamic_color_off
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -98,7 +111,7 @@ fun SettingsScreen(
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             Text(
-                text = "Theme mode",
+                text = stringResource(R.string.settings_theme_mode),
                 style = MaterialTheme.typography.bodyLarge,
             )
             Row(
@@ -111,13 +124,13 @@ fun SettingsScreen(
                     FilterChip(
                         selected = ThemeMode.fromName(settings.themeMode) == mode,
                         onClick = { onUpdateSettings { it.copy(themeMode = mode.name) } },
-                        label = { Text(mode.label) },
+                        label = { Text(themeLabel(mode)) },
                     )
                 }
             }
 
             Text(
-                text = "Fallback accent",
+                text = stringResource(R.string.settings_accent),
                 style = MaterialTheme.typography.bodyLarge,
             )
             Row(
@@ -133,61 +146,101 @@ fun SettingsScreen(
                         selected = AccentColor.fromName(settings.accentColor) == accent,
                         enabled = !dynamicAvailable,
                         onClick = { onUpdateSettings { it.copy(accentColor = accent.name) } },
-                        label = { Text(accent.label) },
+                        label = { Text(accentLabel(accent)) },
                     )
                 }
             }
         }
 
-        SettingsCard(title = "Background persistence") {
+        SettingsCard(title = stringResource(R.string.settings_background)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Battery optimization",
+                        text = stringResource(R.string.settings_battery_optimization),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        text = if (isIgnoringBatteryOptimizations) "Exempt" else "Optimized",
+                        text = stringResource(
+                            if (isIgnoringBatteryOptimizations) {
+                                R.string.settings_exempt
+                            } else {
+                                R.string.settings_optimized
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 TextButton(
-                    onClick = { requestBatteryExemption(context) },
+                    onClick = { openBatteryOptimizationSettings(context) },
                     enabled = !isIgnoringBatteryOptimizations,
                 ) {
-                    Text(if (isIgnoringBatteryOptimizations) "Done" else "Exempt")
+                    Text(
+                        stringResource(
+                            if (isIgnoringBatteryOptimizations) {
+                                R.string.settings_done
+                            } else {
+                                R.string.settings_exempt_action
+                            }
+                        )
+                    )
                 }
             }
             Text(
-                text = "Mibby shows a small ongoing notification while the audio engine is on.",
+                text = stringResource(R.string.settings_notification_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        SettingsCard(title = "Device info") {
-            InfoRow("Name", deviceInfo.name)
-            InfoRow("Type", deviceInfo.type)
-            InfoRow("ID", deviceInfo.id.toString())
-            InfoRow("Channels", deviceInfo.channels.joinToString(" / ").ifEmpty { "—" })
-            InfoRow("Encodings", deviceInfo.encodings.joinToString(", ").ifEmpty { "—" })
+        val empty = stringResource(R.string.home_value_empty)
+        SettingsCard(title = stringResource(R.string.settings_device_info)) {
+            InfoRow(stringResource(R.string.settings_name), deviceInfo.name)
+            InfoRow(stringResource(R.string.settings_type), deviceInfo.type)
+            InfoRow(stringResource(R.string.settings_id), deviceInfo.id.toString())
             InfoRow(
-                "Sample rates",
-                deviceInfo.sampleRates.joinToString(", ") { "$it Hz" }.ifEmpty { "—" },
+                stringResource(R.string.settings_channels),
+                deviceInfo.channels.joinToString(" / ").ifEmpty { empty },
+            )
+            InfoRow(
+                stringResource(R.string.settings_encodings),
+                deviceInfo.encodings.joinToString(", ").ifEmpty { empty },
+            )
+            InfoRow(
+                stringResource(R.string.settings_sample_rates),
+                deviceInfo.sampleRates.joinToString(", ") { "$it Hz" }.ifEmpty { empty },
             )
         }
 
-        SettingsCard(title = "About") {
-            InfoRow("App", "Mibby")
-            InfoRow("Version", "0.1.0")
-            InfoRow("Package", "com.trizon.mibby")
+        SettingsCard(title = stringResource(R.string.settings_about)) {
+            InfoRow(stringResource(R.string.settings_app), stringResource(R.string.app_name))
+            InfoRow(stringResource(R.string.settings_version), versionName)
+            InfoRow(stringResource(R.string.settings_package), context.packageName)
         }
     }
 }
+
+@Composable
+private fun themeLabel(mode: ThemeMode): String = stringResource(
+    when (mode) {
+        ThemeMode.SYSTEM -> R.string.theme_system
+        ThemeMode.LIGHT -> R.string.theme_light
+        ThemeMode.DARK -> R.string.theme_dark
+    }
+)
+
+@Composable
+private fun accentLabel(accent: AccentColor): String = stringResource(
+    when (accent) {
+        AccentColor.WARM -> R.string.accent_warm
+        AccentColor.BLUE -> R.string.accent_blue
+        AccentColor.GREEN -> R.string.accent_green
+        AccentColor.PURPLE -> R.string.accent_purple
+    }
+)
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
@@ -214,16 +267,17 @@ private fun checkBatteryExemption(context: Context): Boolean {
     return powerManager.isIgnoringBatteryOptimizations(context.packageName)
 }
 
-private fun requestBatteryExemption(context: Context) {
+private fun openBatteryOptimizationSettings(context: Context) {
     try {
-        val intent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}"),
-        )
-        context.startActivity(intent)
+        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     } catch (_: Exception) {
         try {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                )
+            )
         } catch (_: Exception) {
             // No settings screen is available on this device.
         }

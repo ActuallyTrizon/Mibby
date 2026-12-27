@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="mibby_background">#17130F</color>
-    <color name="mibby_accent">#FFB870</color>
+    <color name="mibby_window_background">#FFF8F5</color>
 </resources>

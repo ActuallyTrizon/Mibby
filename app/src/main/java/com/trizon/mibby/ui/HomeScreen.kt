@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,10 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.trizon.mibby.R
 import com.trizon.mibby.audio.AudioEffectManager
 import com.trizon.mibby.audio.AudioOutputInfo
 import com.trizon.mibby.audio.EngineState
@@ -83,6 +86,7 @@ fun HomeScreen(
     val eqAvailable = AudioEffectManager.EFFECT_EQUALIZER !in unavailable
     val dynamicsAvailable = AudioEffectManager.EFFECT_DYNAMICS !in unavailable
     val loudnessAvailable = AudioEffectManager.EFFECT_LOUDNESS !in unavailable
+    val errors = engineState.effectErrors
 
     Column(
         modifier = Modifier
@@ -93,16 +97,15 @@ fun HomeScreen(
     ) {
         Column {
             Text(
-                text = "Mibby",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = if (engineState.running) {
-                    "Engine on · ${deviceInfo.name}"
-                } else {
-                    "Engine off · ${deviceInfo.name}"
-                },
+                text = stringResource(
+                    if (engineState.running) R.string.home_subtitle_on else R.string.home_subtitle_off,
+                    deviceInfo.name,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -120,14 +123,14 @@ fun HomeScreen(
             !notificationsGranted
         ) {
             Text(
-                text = "Notifications are off. The engine still runs, but the ongoing controls are hidden.",
+                text = stringResource(R.string.home_notifications_off),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         Text(
-            text = "Enhancers",
+            text = stringResource(R.string.home_enhancers),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -140,14 +143,14 @@ fun HomeScreen(
                 selected = settings.bassEnabled && bassAvailable,
                 enabled = bassAvailable,
                 onClick = { onUpdateSettings { it.copy(bassEnabled = !it.bassEnabled) } },
-                label = { Text("Bass Boost") },
+                label = { Text(stringResource(R.string.enhancer_bass)) },
                 modifier = Modifier.weight(1f),
             )
             FilterChip(
                 selected = settings.eqEnabled && eqAvailable,
                 enabled = eqAvailable,
                 onClick = { onUpdateSettings { it.copy(eqEnabled = !it.eqEnabled) } },
-                label = { Text("Equalizer") },
+                label = { Text(stringResource(R.string.enhancer_equalizer)) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -159,23 +162,24 @@ fun HomeScreen(
                 selected = settings.dynamicsEnabled && dynamicsAvailable,
                 enabled = dynamicsAvailable,
                 onClick = { onUpdateSettings { it.copy(dynamicsEnabled = !it.dynamicsEnabled) } },
-                label = { Text("Dynamics") },
+                label = { Text(stringResource(R.string.enhancer_dynamics)) },
                 modifier = Modifier.weight(1f),
             )
             FilterChip(
                 selected = settings.loudnessEnabled && loudnessAvailable,
                 enabled = loudnessAvailable,
                 onClick = { onUpdateSettings { it.copy(loudnessEnabled = !it.loudnessEnabled) } },
-                label = { Text("Loudness") },
+                label = { Text(stringResource(R.string.enhancer_loudness)) },
                 modifier = Modifier.weight(1f),
             )
         }
 
         if (unavailable.isNotEmpty()) {
             Text(
-                text = "Not available on this device:\n" + unavailable.entries.joinToString("\n") {
-                    "${it.key}: ${it.value}"
-                },
+                text = stringResource(
+                    R.string.home_unavailable,
+                    unavailable.keys.joinToString(", "),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -183,55 +187,74 @@ fun HomeScreen(
 
         if (engineState.error != null) {
             Text(
-                text = "Last audio error: ${engineState.error}",
+                text = stringResource(R.string.home_audio_error, engineState.error),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
         }
 
         ControlSlider(
-            label = "Bass strength",
-            valueText = "${settings.bassStrength / 10}%",
+            label = stringResource(R.string.slider_bass_strength),
             value = settings.bassStrength.toFloat(),
             valueRange = 0f..1000f,
             enabled = settings.bassEnabled && bassAvailable,
-            onValueChange = { value ->
+            formatValue = { value -> "${(value / 10).toInt()}%" },
+            onValueChangeFinished = { value ->
                 onUpdateSettings { it.copy(bassStrength = value.toInt()) }
             },
         )
+        errors[AudioEffectManager.EFFECT_BASS]?.let { message ->
+            EffectError(stringResource(R.string.error_bass, message))
+        }
 
         ControlSlider(
-            label = "Loudness gain",
-            valueText = formatMb(settings.loudnessGainMb),
+            label = stringResource(R.string.slider_loudness_gain),
             value = settings.loudnessGainMb.toFloat(),
             valueRange = 0f..1500f,
             enabled = settings.loudnessEnabled && loudnessAvailable,
-            onValueChange = { value ->
+            formatValue = { value -> formatMb(value.toInt()) },
+            onValueChangeFinished = { value ->
                 onUpdateSettings { it.copy(loudnessGainMb = value.toInt()) }
             },
         )
+        errors[AudioEffectManager.EFFECT_LOUDNESS]?.let { message ->
+            EffectError(stringResource(R.string.error_loudness, message))
+        }
 
         ControlSlider(
-            label = "Dynamics input gain",
-            valueText = formatDb(settings.dynamicsInputGainDb),
+            label = stringResource(R.string.slider_dynamics_gain),
             value = settings.dynamicsInputGainDb,
             valueRange = 0f..12f,
             enabled = settings.dynamicsEnabled && dynamicsAvailable,
-            onValueChange = { value ->
+            formatValue = { value -> formatDb(value) },
+            onValueChangeFinished = { value ->
                 onUpdateSettings { it.copy(dynamicsInputGainDb = value) }
             },
             steps = 11,
         )
+        errors[AudioEffectManager.EFFECT_DYNAMICS]?.let { message ->
+            EffectError(stringResource(R.string.error_dynamics, message))
+        }
 
         EqualizerControls(
             settings = settings,
             eqInfo = eqInfo,
             available = eqAvailable,
+            error = errors[AudioEffectManager.EFFECT_EQUALIZER],
             onUpdateSettings = onUpdateSettings,
         )
 
         Spacer(modifier = Modifier.height(8.dp))
     }
+}
+
+@Composable
+private fun EffectError(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+    )
 }
 
 @Composable
@@ -265,26 +288,29 @@ private fun DeviceStatusCard(deviceInfo: AudioOutputInfo, running: Boolean) {
                     },
                 ) {
                     Text(
-                        text = if (running) "Running" else "Off",
+                        text = stringResource(
+                            if (running) R.string.home_status_running else R.string.home_status_off
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            val empty = stringResource(R.string.home_value_empty)
             InfoRow(
-                label = "Sample rates",
+                label = stringResource(R.string.home_sample_rates),
                 value = deviceInfo.sampleRates
                     .joinToString(", ") { "$it Hz" }
-                    .ifEmpty { "—" },
+                    .ifEmpty { empty },
             )
             InfoRow(
-                label = "Encoding",
-                value = deviceInfo.encodings.joinToString(", ").ifEmpty { "—" },
+                label = stringResource(R.string.home_encoding),
+                value = deviceInfo.encodings.joinToString(", ").ifEmpty { empty },
             )
             InfoRow(
-                label = "Channels",
-                value = deviceInfo.channels.joinToString(" / ").ifEmpty { "—" },
+                label = stringResource(R.string.home_channels),
+                value = deviceInfo.channels.joinToString(" / ").ifEmpty { empty },
             )
         }
     }
@@ -304,11 +330,13 @@ private fun MasterCard(running: Boolean, onMasterChange: (Boolean) -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Audio engine",
+                    text = stringResource(R.string.home_engine_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    text = if (running) "On — swipe away is safe" else "Off",
+                    text = stringResource(
+                        if (running) R.string.home_engine_on else R.string.home_engine_off
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -326,6 +354,7 @@ private fun EqualizerControls(
     settings: MibbySettings,
     eqInfo: EqInfo?,
     available: Boolean,
+    error: String?,
     onUpdateSettings: ((MibbySettings) -> MibbySettings) -> Unit,
 ) {
     val enabled = settings.eqEnabled && available
@@ -333,10 +362,19 @@ private fun EqualizerControls(
     val preset = EqPreset.fromName(settings.eqPreset)
 
     Text(
-        text = "Equalizer",
+        text = stringResource(R.string.equalizer_title),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+
+    if (!available) {
+        Text(
+            text = stringResource(R.string.eq_not_available),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
 
     Row(
         modifier = Modifier
@@ -354,14 +392,14 @@ private fun EqualizerControls(
                         it.copy(eqPreset = option.name, eqBandLevels = emptyMap())
                     }
                 },
-                label = { Text(option.label) },
+                label = { Text(presetLabel(option)) },
             )
         }
     }
 
     if (!enabled) {
         Text(
-            text = "Turn on Equalizer to adjust bands.",
+            text = stringResource(R.string.eq_turn_on),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -370,11 +408,15 @@ private fun EqualizerControls(
 
     if (freqs.isEmpty()) {
         Text(
-            text = "Equalizer bands are not available on this device.",
+            text = stringResource(R.string.eq_bands_unavailable),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         return
+    }
+
+    error?.let { message ->
+        EffectError(stringResource(R.string.error_equalizer, message))
     }
 
     val gainsMb = if (settings.eqBandLevels.isNotEmpty()) {
@@ -388,35 +430,48 @@ private fun EqualizerControls(
 
     freqs.forEachIndexed { index, frequencyHz ->
         val gainMb = gainsMb.getOrElse(index) { 0 }
-        ControlSlider(
-            label = formatFrequency(frequencyHz),
-            valueText = formatMb(gainMb),
-            value = (gainMb / 100f).coerceIn(range.start, range.endInclusive),
-            valueRange = range,
-            enabled = enabled,
-            onValueChange = { newDb ->
-                onUpdateSettings { current ->
-                    val bandLevels = if (current.eqBandLevels.isNotEmpty()) {
-                        current.eqBandLevels.toMutableMap()
-                    } else {
-                        EqualizerPresets.gainsMb(
-                            EqPreset.fromName(current.eqPreset),
-                            freqs,
+        key(frequencyHz) {
+            ControlSlider(
+                label = formatFrequency(frequencyHz),
+                value = (gainMb / 100f).coerceIn(range.start, range.endInclusive),
+                valueRange = range,
+                enabled = enabled,
+                formatValue = { value -> formatMb((value * 100f).toInt()) },
+                onValueChangeFinished = { newDb ->
+                    onUpdateSettings { current ->
+                        val bandLevels = if (current.eqBandLevels.isNotEmpty()) {
+                            current.eqBandLevels.toMutableMap()
+                        } else {
+                            EqualizerPresets.gainsMb(
+                                EqPreset.fromName(current.eqPreset),
+                                freqs,
+                            )
+                                .mapIndexed { band, level -> band to level }
+                                .toMap()
+                                .toMutableMap()
+                        }
+                        bandLevels[index] = (newDb * 100f).toInt()
+                        current.copy(
+                            eqBandLevels = bandLevels,
+                            eqPreset = EqPreset.CUSTOM.name,
                         )
-                            .mapIndexed { band, level -> band to level }
-                            .toMap()
-                            .toMutableMap()
                     }
-                    bandLevels[index] = (newDb * 100f).toInt()
-                    current.copy(
-                        eqBandLevels = bandLevels,
-                        eqPreset = EqPreset.CUSTOM.name,
-                    )
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
+
+@Composable
+private fun presetLabel(preset: EqPreset): String = stringResource(
+    when (preset) {
+        EqPreset.FLAT -> R.string.preset_flat
+        EqPreset.BASS -> R.string.preset_bass
+        EqPreset.VOCAL -> R.string.preset_vocal
+        EqPreset.ROCK -> R.string.preset_rock
+        EqPreset.CUSTOM -> R.string.preset_custom
+    }
+)
 
 private fun formatMb(millibels: Int): String =
     String.format(Locale.US, "%.1f dB", millibels / 100f)

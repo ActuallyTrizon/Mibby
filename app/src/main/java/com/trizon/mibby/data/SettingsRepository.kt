@@ -51,14 +51,18 @@ class SettingsRepository(private val context: Context) {
     private fun Preferences.toSettings(): MibbySettings = MibbySettings(
         masterEnabled = this[Keys.MASTER_ENABLED] ?: false,
         bassEnabled = this[Keys.BASS_ENABLED] ?: false,
-        bassStrength = this[Keys.BASS_STRENGTH] ?: 500,
+        bassStrength = (this[Keys.BASS_STRENGTH] ?: 500)
+            .coerceIn(MIN_BASS_STRENGTH, MAX_BASS_STRENGTH),
         loudnessEnabled = this[Keys.LOUDNESS_ENABLED] ?: false,
-        loudnessGainMb = this[Keys.LOUDNESS_GAIN_MB] ?: 0,
+        loudnessGainMb = (this[Keys.LOUDNESS_GAIN_MB] ?: 0)
+            .coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB),
         eqEnabled = this[Keys.EQ_ENABLED] ?: false,
         eqPreset = this[Keys.EQ_PRESET] ?: "FLAT",
         eqBandLevels = decodeBands(this[Keys.EQ_BAND_LEVELS] ?: ""),
         dynamicsEnabled = this[Keys.DYNAMICS_ENABLED] ?: false,
-        dynamicsInputGainDb = this[Keys.DYNAMICS_INPUT_GAIN_DB] ?: 0f,
+        dynamicsInputGainDb = sanitizeDynamicsGainDb(
+            this[Keys.DYNAMICS_INPUT_GAIN_DB] ?: 0f
+        ),
         dynamicColor = this[Keys.DYNAMIC_COLOR] ?: true,
         themeMode = this[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name,
         accentColor = this[Keys.ACCENT_COLOR] ?: AccentColor.WARM.name,
@@ -80,17 +84,4 @@ class SettingsRepository(private val context: Context) {
         this[Keys.ACCENT_COLOR] = settings.accentColor
     }
 
-    private fun encodeBands(bands: Map<Int, Int>): String =
-        bands.entries.sortedBy { it.key }.joinToString(";") { "${it.key}:${it.value}" }
-
-    private fun decodeBands(raw: String): Map<Int, Int> {
-        if (raw.isBlank()) return emptyMap()
-        return raw.split(";").mapNotNull { part ->
-            val pieces = part.split(":")
-            if (pieces.size != 2) return@mapNotNull null
-            val band = pieces[0].toIntOrNull() ?: return@mapNotNull null
-            val level = pieces[1].toIntOrNull() ?: return@mapNotNull null
-            band to level
-        }.toMap()
-    }
 }

@@ -18,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -47,18 +50,26 @@ fun InfoRow(label: String, value: String) {
 @Composable
 fun ControlSlider(
     label: String,
-    valueText: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     enabled: Boolean,
-    onValueChange: (Float) -> Unit,
+    formatValue: (Float) -> String,
+    onValueChangeFinished: (Float) -> Unit,
     steps: Int = 0,
 ) {
     var dragging by remember { mutableStateOf(false) }
-    var sliderValue by remember { mutableStateOf(value) }
-    LaunchedEffect(value, dragging) {
-        if (!dragging) sliderValue = value
+    var sliderValue by remember(valueRange.start, valueRange.endInclusive) {
+        mutableStateOf(value.coerceIn(valueRange.start, valueRange.endInclusive))
     }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) dragging = false
+    }
+    LaunchedEffect(value, dragging, valueRange.start, valueRange.endInclusive) {
+        if (!dragging) sliderValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    }
+
+    val shownValue = sliderValue.coerceIn(valueRange.start, valueRange.endInclusive)
 
     Column(
         modifier = Modifier
@@ -71,22 +82,28 @@ fun ControlSlider(
         ) {
             Text(text = label, style = MaterialTheme.typography.bodyLarge)
             Text(
-                text = valueText,
+                text = formatValue(shownValue),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
         Slider(
-            value = sliderValue,
+            value = shownValue,
             onValueChange = { newValue ->
                 dragging = true
-                sliderValue = newValue
-                onValueChange(newValue)
+                sliderValue = newValue.coerceIn(valueRange.start, valueRange.endInclusive)
             },
-            onValueChangeFinished = { dragging = false },
+            onValueChangeFinished = {
+                dragging = false
+                onValueChangeFinished(shownValue)
+            },
             valueRange = valueRange,
             enabled = enabled,
             steps = steps,
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = formatValue(shownValue)
+            },
         )
     }
 }
